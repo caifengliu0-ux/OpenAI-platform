@@ -1,0 +1,16 @@
+.split-row {
+  display: flex;
+  flex-direction: row;
+  height: calc(100vh - 4rem); /* 顶部导航高度16 * 4 = 64px */
+}
+
+.gutter {
+  background-color: #ddd;
+  background-clip: padding-box;
+  cursor: col-resize;
+  transition: background-color 0.2s;
+}
+
+.gutter:hover {
+  background-color: #bbb;
+}
