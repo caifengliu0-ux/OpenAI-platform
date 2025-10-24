@@ -412,6 +412,7 @@ const MainDashboard: React.FC = () => {
   // 状态管理
   const [currentSelectedFunction, setCurrentSelectedFunction] = useState<string | null>(null);
   const [currentScale, setCurrentScale] = useState<number>(1);
+  const [mermaidSvg, setMermaidSvg] = useState<string>("");
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState<string>('');
   const [globalSearchQuery, setGlobalSearchQuery] = useState<string>('');
   const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestion[]>([]);
@@ -421,11 +422,39 @@ const MainDashboard: React.FC = () => {
   const [isAnalysisLoading, setIsAnalysisLoading] = useState<boolean>(false);
   const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
   const [selectedFunctionInDiagram, setSelectedFunctionInDiagram] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+  const [scrollStart, setScrollStart] = useState<{ left: number; top: number } | null>(null);
 
   // Refs
   const mermaidInstanceRef = useRef<any>(null);
   const searchTimeoutRef = useRef<number | null>(null);
   const mermaidDiagramRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+  if (!containerRef.current) return;
+  setIsDragging(true);
+  setDragStart({ x: e.clientX, y: e.clientY });
+  setScrollStart({
+    left: containerRef.current.scrollLeft,
+    top: containerRef.current.scrollTop,
+  });
+};
+
+const handleMouseMove = (e: React.MouseEvent) => {
+  if (!isDragging || !containerRef.current || !dragStart || !scrollStart) return;
+  const dx = e.clientX - dragStart.x;
+  const dy = e.clientY - dragStart.y;
+  containerRef.current.scrollLeft = scrollStart.left - dx;
+  containerRef.current.scrollTop = scrollStart.top - dy;
+};
+
+const handleMouseUp = () => {
+  setIsDragging(false);
+};
 
   // 设置页面标题
   useEffect(() => {
@@ -536,9 +565,9 @@ useEffect(() => {
     // 面包屑会在JSX中动态渲染
   };
 
-// 渲染 Mermaid 图（React 安全版）
-const [mermaidSvg, setMermaidSvg] = useState<string>("");
+  
 
+  // 渲染 Mermaid 图（React 安全版）
 const renderMermaidDiagram = async (funcName: string) => {
   console.log("渲染函数被调用", funcName);
 
@@ -593,37 +622,42 @@ const renderMermaidDiagram = async (funcName: string) => {
 //为Mermaid节点添加事件
 useEffect(() => {
   if (!mermaidSvg) return;
-
   const wrapper = mermaidDiagramRef.current;
   if (!wrapper) return;
 
-  // 查询真正的 SVG 节点
   const svg = wrapper.querySelector('svg');
   if (!svg) return;
 
-  // Mermaid 的参与者节点通常是 <g class="actor"> 或 <text>，根据实际 DOM 调整
-  const nodes = svg.querySelectorAll('g.actor > text');
+  // 选中所有文本节点（participant + arrow label）
+  const textNodes = svg.querySelectorAll('text');
 
-  nodes.forEach(node => {
-    const nodeElement = node as HTMLElement;
-    const nodeName = nodeElement.textContent?.trim() || '';
+  textNodes.forEach(textNode => {
+    const nodeElement = textNode as unknown as HTMLElement;
+    const rawText = nodeElement.textContent?.trim() || '';
 
-    // 直接绑定事件
+    // 转换成 mock 数据 key，例如 "OrderService: createOrder(orderData)" -> "OrderService.createOrder"
+    const funcNameMatch = rawText.match(/^(\w+Service)[:.]?\s*(\w+)/);
+    if (!funcNameMatch) return;
+
+    const funcName = `${funcNameMatch[1]}.${funcNameMatch[2]}`;
+    if (!mockSourceCode[funcName]) return;
+
     nodeElement.style.cursor = 'pointer';
 
-    nodeElement.addEventListener('click', () => {
-      if (mockSourceCode[nodeName]) showFunctionDetails(nodeName);
-    });
+    // 清理旧事件，防止重复绑定
+    const clone = nodeElement.cloneNode(true) as HTMLElement;
+    nodeElement.parentNode?.replaceChild(clone, nodeElement);
 
-    nodeElement.addEventListener('mouseenter', () => {
-      nodeElement.style.fill = 'rgba(55, 67, 106, 0.1)';
+    clone.addEventListener('click', () => showFunctionDetails(funcName));
+    clone.addEventListener('mouseenter', () => {
+      clone.style.fill = 'rgba(55, 67, 106, 0.1)';
     });
-
-    nodeElement.addEventListener('mouseleave', () => {
-      nodeElement.style.fill = ''; // 恢复默认
+    clone.addEventListener('mouseleave', () => {
+      clone.style.fill = '';
     });
   });
 }, [mermaidSvg]);
+
 
 
 
@@ -892,62 +926,82 @@ const showFunctionDetails = (funcName: string) => {
         </div>
         </aside>
 
-        {/* 中间Mermaid图展示区 */}
-        <main className="flex flex-col h-full overflow-hidden">
-          {/* 页面头部 */}
-          <div className="bg-white border-b border-border-light px-6 py-4">
-            <div className="flex items-center justify-between">
-              {/* 面包屑导航 */}
-              <nav className="flex items-center space-x-2 text-sm">
-                {renderBreadcrumb()}
-              </nav>
-              
-              {/* Mermaid图控制按钮 */}
-              <div className="flex items-center space-x-2">
-                <button 
-                  onClick={() => setCurrentScale(Math.max(currentScale - 0.1, 0.5))}
-                  className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors">
-                  <i className="fas fa-search-minus text-sm"></i>
-                </button>
-                <button 
-                  onClick={() => setCurrentScale(1)}
-                  className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors">
-                  <i className="fas fa-home text-sm"></i>
-                </button>
-                <button 
-                  onClick={() => setCurrentScale(Math.min(currentScale + 0.1, 2))}
-                  className="p-2 text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors">
-                  <i className="fas fa-search-plus text-sm"></i>
-                </button>
-              </div>
-            </div>
-          </div>
-          
-          {/* Mermaid图展示区 */}
-          <div className="flex-1 p-6">
-            <div className={`${styles.mermaidContainer} rounded-xl p-6 h-full`}>
-              <div 
-                ref={mermaidDiagramRef}
-                className={`h-full overflow-auto ${styles.scrollbarMinimal}`}
-                style={{ transform: `scale(${currentScale})` }}
-              >
-                {/* Mermaid图将动态生成 */}
-                {!currentSelectedFunction ? (
-                <div className="flex items-center justify-center h-full text-text-secondary">
-                <div className="text-center">
-               <i className="fas fa-project-diagram text-4xl mb-4 opacity-50"></i>
-               <p className="text-lg font-medium mb-2">选择函数查看调用链</p>
-               <p className="text-sm opacity-75">点击左侧目录中的函数或使用搜索功能</p>
-      </div>
-    </div>
-  ) : (
-    // 🟢 关键部分：渲染 Mermaid SVG
-    <div className="w-full h-full" dangerouslySetInnerHTML={{ __html: mermaidSvg }}/>
-  )}
+{/* 中间Mermaid图展示区 */}
+<main className="flex flex-col h-full overflow-hidden select-none">
+  {/* 顶部控制栏 */}
+  <div className="bg-white border-b border-border-light px-6 py-3 flex justify-between items-center">
+    <nav className="text-sm text-text-secondary">
+      {renderBreadcrumb && renderBreadcrumb()}
+    </nav>
+    <div className="flex items-center space-x-2">
+      <button 
+        onClick={() => setCurrentScale((s) => Math.max(s - 0.1, 0.1))}
+        className="p-2 hover:bg-gray-100 rounded-lg"
+        title="缩小"
+      >
+        <i className="fas fa-search-minus text-sm"></i>
+      </button>
+      <button 
+        onClick={() => setCurrentScale(1)}
+        className="p-2 hover:bg-gray-100 rounded-lg"
+        title="重置缩放"
+      >
+        <i className="fas fa-home text-sm"></i>
+      </button>
+      <button 
+        onClick={() => setCurrentScale((s) => Math.min(s + 0.1, 10))}
+        className="p-2 hover:bg-gray-100 rounded-lg"
+        title="放大"
+      >
+        <i className="fas fa-search-plus text-sm"></i>
+      </button>
     </div>
   </div>
-</div>
+
+  {/* Mermaid 图区域 */}
+  <div
+    ref={containerRef}
+    className="flex-1 overflow-auto relative bg-gray-50 cursor-grab active:cursor-grabbing"
+    onWheel={(e) => {
+      if (e.ctrlKey) {
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? -0.1 : 0.1;
+        setCurrentScale((prev) => Math.min(Math.max(prev + delta, 0.1), 10));
+      }
+    }}
+    onMouseDown={handleMouseDown}
+    onMouseMove={handleMouseMove}
+    onMouseUp={handleMouseUp}
+    onMouseLeave={handleMouseUp}
+  >
+    <div
+      ref={contentRef}
+      className="inline-block transform origin-top-left transition-transform duration-100 ease-in-out"
+      style={{
+        transform: `scale(${currentScale})`,
+        transformOrigin: "top left",
+      }}
+    >
+      {currentSelectedFunction ? (
+        <div
+          ref={mermaidDiagramRef}
+          dangerouslySetInnerHTML={{ __html: mermaidSvg || "" }}
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center text-text-secondary">
+          <div className="text-center">
+            <i className="fas fa-project-diagram text-4xl mb-4 opacity-50"></i>
+            <p className="text-lg font-medium mb-2">选择函数查看调用链</p>
+            <p className="text-sm opacity-75">
+              点击左侧目录中的函数或使用搜索功能
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  </div>
 </main>
+  
 {/* 右侧代码与解析区 */}
 <aside className="bg-white border-l border-border-light h-full overflow-hidden">
   <Split
