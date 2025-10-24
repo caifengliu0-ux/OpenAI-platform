@@ -409,31 +409,38 @@ const mockLLMAnalysis: Record<string, string> = {
 };
 
 const MainDashboard: React.FC = () => {
-  // 状态管理
-  const [currentSelectedFunction, setCurrentSelectedFunction] = useState<string | null>(null);
-  const [currentScale, setCurrentScale] = useState<number>(1);
-  const [mermaidSvg, setMermaidSvg] = useState<string>("");
-  const [sidebarSearchQuery, setSidebarSearchQuery] = useState<string>('');
-  const [globalSearchQuery, setGlobalSearchQuery] = useState<string>('');
-  const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestion[]>([]);
-  const [showSearchSuggestions, setShowSearchSuggestions] = useState<boolean>(false);
+  // 状态声明
+  const [currentSelectedFunction, setCurrentSelectedFunction] = useState<string | null>(null);//当前被选中的函数名
+  const [currentScale, setCurrentScale] = useState<number>(1);//当前缩放比例
+  const [mermaidSvg, setMermaidSvg] = useState<string>("");//当前缩放比例
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState<string>('');//侧边栏搜索
+  const [globalSearchQuery, setGlobalSearchQuery] = useState<string>('');//全局搜索
+  const [searchSuggestions, setSearchSuggestions] = useState<SearchSuggestion[]>([]);//搜索联想/建议的数组
+  const [showSearchSuggestions, setShowSearchSuggestions] = useState<boolean>(false);//建议下拉是否显示
+  //用来控制代码抽屉（drawer）显示与加载状态：是否打开、代码是否加载中、分析是否加载中（布尔值）。
   const [showCodeDrawer, setShowCodeDrawer] = useState<boolean>(false);
   const [isCodeLoading, setIsCodeLoading] = useState<boolean>(false);
   const [isAnalysisLoading, setIsAnalysisLoading] = useState<boolean>(false);
+  //expandedModules 是一个 Set，记录哪些模块在目录树中被展开（以模块 id 为键）。用来控制折叠/展开状态。
   const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
+  //存储在图表中被选中的函数（可能与侧边栏选择分开），用于高亮图中节点等。
   const [selectedFunctionInDiagram, setSelectedFunctionInDiagram] = useState<string | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
-  const [scrollStart, setScrollStart] = useState<{ left: number; top: number } | null>(null);
+  //用于实现“拖拽平移容器”功能
+  const [isDragging, setIsDragging] = useState(false);//是否在拖拽中
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);//保存初始鼠标位置 {x,y}
+  const [scrollStart, setScrollStart] = useState<{ left: number; top: number } | null>(null);//保存开始拖拽时容器的滚动位置 {left, top}
 
-  // Refs
-  const mermaidInstanceRef = useRef<any>(null);
-  const searchTimeoutRef = useRef<number | null>(null);
-  const mermaidDiagramRef = useRef<HTMLDivElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
+  // Refs 引用说明
+  const mermaidInstanceRef = useRef<any>(null); //保存 Mermaid 实例（library 对象）的引用，避免每次重新 import/initialize
+  const searchTimeoutRef = useRef<number | null>(null);//保存搜索时的定时器 ID（用于防抖 debounce）
+  //DOM 引用
+  const mermaidDiagramRef = useRef<HTMLDivElement>(null);//放 Mermaid 渲染后图表的容器 div
+  const containerRef = useRef<HTMLDivElement>(null);//外层可滚动容器（用于拖拽滚动）
+  const contentRef = useRef<HTMLDivElement>(null);//内部内容容器（备用：可能用于测量/定位等）
   
 
+  //鼠标拖拽相关事件处理函数
+  //当鼠标按下（通常在容器上）时触发
   const handleMouseDown = (e: React.MouseEvent) => {
   if (!containerRef.current) return;
   setIsDragging(true);
@@ -444,6 +451,7 @@ const MainDashboard: React.FC = () => {
   });
 };
 
+//鼠标移动
 const handleMouseMove = (e: React.MouseEvent) => {
   if (!isDragging || !containerRef.current || !dragStart || !scrollStart) return;
   const dx = e.clientX - dragStart.x;
@@ -452,6 +460,7 @@ const handleMouseMove = (e: React.MouseEvent) => {
   containerRef.current.scrollTop = scrollStart.top - dy;
 };
 
+//鼠标松开
 const handleMouseUp = () => {
   setIsDragging(false);
 };
@@ -472,8 +481,8 @@ useEffect(() => {
     import('mermaid').then((mermaidModule) => {
       const mermaidInstance = mermaidModule.default || mermaidModule;
       mermaidInstance.initialize({
-        startOnLoad: false,
-        theme: 'default',
+        startOnLoad: false,//不自动渲染
+        theme: 'default',//默认主题
         sequence: {
           showSequenceNumbers: false,
           useMaxWidth: true,
